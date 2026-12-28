@@ -86,10 +86,12 @@ import (
 
 // firstAttested is the first release whose files carry an attestation
 // (yetone/magpie-releases 9213fbd).
-const firstAttested = "0.1.3891"
+// This fork's builds carry no GitHub build attestation: its ed25519
+// signature (signed.go) is the only thing that vouches for them.
+const firstAttested = "9999.0.0"
 
 // attestRepo is where the attestations are stored and what they must name.
-const attestRepo = "yetone/magpie-releases"
+const attestRepo = "JareyLi/magpie"
 
 //go:embed attest_root.json
 var attestRootJSON []byte
