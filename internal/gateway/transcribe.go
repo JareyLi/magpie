@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -40,6 +41,11 @@ func (s *Server) transcribe(path, operation string) http.HandlerFunc {
 			return
 		}
 		a.op = operation
+		// A key may name its models (Key.Aliases): resolve the form's model
+		// the way the JSON routes do, before the transcription-model check.
+		if real, ok := access.Caller(r.Context()).AliasFor(a.model); ok {
+			a.model = real
+		}
 		if a.model == "" {
 			// a form that names no model is served by Settings › Models
 			// › Speech's pick, as an image request's is by Images'
