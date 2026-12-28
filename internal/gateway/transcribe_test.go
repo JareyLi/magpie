@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
@@ -396,5 +397,32 @@ func TestTranscriptionPromptsAllRedacted(t *testing.T) {
 	}
 	if sent, _ := sc.got(path); len(sent) != 1 || !bytes.Equal(sent[0], body) {
 		t.Errorf("a form of two harmless prompts went changed")
+	}
+}
+
+// A key's model alias is resolved on the multipart transcription form as it
+// is on JSON requests: the vendor is sent the real model id, not the alias.
+func TestTranscriptionModelAliasResolves(t *testing.T) {
+	s, sc := scribed(t)
+	keys, secrets := newCaller(t, "Named")
+	if _, err := access.Update("aliases-key", access.Change{Key: keys[0].ID, Aliases: map[string]string{"voice-stt": "ears/whisper-1"}}); err != nil {
+		t.Fatal(err)
+	}
+	body, ctype := audioFormBody(t, "model", "voice-stt", "response_format", "json")
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/v1/audio/transcriptions", bytes.NewReader(body))
+	req.Header.Set("Content-Type", ctype)
+	req.Header.Set("Authorization", "Bearer "+secrets[0])
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"text":"Hello from the magpie."`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	sent, types := sc.got("/v1/audio/transcriptions")
+	if len(sent) != 1 {
+		t.Fatalf("vendor was sent %d forms", len(sent))
+	}
+	vals, _ := formOf(t, types[0], sent[0])
+	if vals["model"] != "whisper-1" {
+		t.Fatalf("vendor was sent model %q, not the real model", vals["model"])
 	}
 }
