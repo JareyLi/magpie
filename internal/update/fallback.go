@@ -37,7 +37,8 @@ import (
 // signature as any other release is.
 
 // releaseRepo is where releases are published.
-const releaseRepo = "yetone/magpie-releases"
+// This fork publishes its releases in JareyLi/magpie itself.
+const releaseRepo = "JareyLi/magpie"
 
 // feedWait is how long the feed has to answer when GitHub stands behind
 // it: a network that drops usemagpie.ai's packets would otherwise hold
@@ -54,7 +55,7 @@ const maxSmall = 1 << 20
 // <channel>.json ({"version": "0.1.5000", "urgent": false}) on that
 // branch. Vars for tests.
 var (
-	channelsRepo = "yetone/magpie"
+	channelsRepo = "JareyLi/magpie"
 	channelsRef  = "channels"
 )
 
