@@ -134,7 +134,8 @@ type CtxModeAgent struct {
 	// old (Pi)
 	OldNode string `json:"oldNode,omitempty"`
 	// Version is the agent's context-mode's, "" when it is off or its
-	// version can't be read (ZCode's and OpenCode's are their command's)
+	// version can't be read (OpenCode's is its npm cache's, empty until
+	// OpenCode caches the package)
 	Version string `json:"version,omitempty"`
 }
 
@@ -157,7 +158,7 @@ var ctxLanes = map[string]ctxLane{
 	"codex":    {on: ctxCodexOn, set: ctxCodexSet, files: func(a *agent.Agent) []string { return []string{ctxCodexConfig(a)} }, update: ctxCodexUpdate, version: ctxCodexVersion},
 	"gemini":   {on: ctxExtensionOn, set: ctxExtensionSet, update: ctxExtensionUpdate, version: ctxExtensionVersion},
 	"qwen":     {on: ctxExtensionOn, set: ctxExtensionSet, update: ctxExtensionUpdate, version: ctxExtensionVersion},
-	"zcode":    {on: ctxZCodeOn, set: ctxZCodeSet, update: ctxZCodeUpdate},
+	"zcode":    {on: ctxZCodeOn, set: ctxZCodeSet, update: ctxZCodeUpdate, version: ctxZCodeVersion},
 	"opencode": {on: ctxOpenCodeOn, set: ctxOpenCodeSet, files: func(a *agent.Agent) []string { return ctxOpenCodeFiles(a) }, update: ctxOpenCodeUpdate, version: ctxOpenCodePkgVersion},
 	"pi":       {on: ctxPiOn, set: ctxPiSet, update: ctxPiUpdate, version: ctxPiVersion},
 	"omp":      {on: ctxOmpOn, set: ctxOmpSet, update: ctxOmpUpdate, version: ctxOmpVersion},

@@ -32,7 +32,7 @@ func TestCtxModeUpdatesEachAgentWithItsOwnCommand(t *testing.T) {
 		"zcode":    {"zcode plugins update context-mode@context-mode"},
 		"opencode": {"opencode plugin update context-mode"},
 	}
-	before := map[string]string{"claude": "2.2.7", "codex": "2.2.12", "gemini": "2.2.12", "qwen": "2.2.12", "opencode": "2.2.12"}
+	before := map[string]string{"claude": "2.2.7", "codex": "2.2.12", "gemini": "2.2.12", "qwen": "2.2.12", "zcode": "2.2.12", "opencode": "2.2.12"}
 	for _, id := range []string{"claude", "codex", "gemini", "qwen", "zcode", "opencode"} {
 		v, err := SetCtxMode(id, true)
 		if err != nil {
@@ -50,9 +50,6 @@ func TestCtxModeUpdatesEachAgentWithItsOwnCommand(t *testing.T) {
 		}
 		a, _ := ctxAgentOf(v, id)
 		after := "2.2.17"
-		if id == "zcode" {
-			after = "" // asked of its command, which says nothing of it
-		}
 		if !a.On || a.Version != after {
 			t.Errorf("after update for %s: on=%v version %q, want %q", id, a.On, a.Version, after)
 		}

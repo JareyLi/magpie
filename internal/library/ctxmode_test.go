@@ -103,6 +103,7 @@ func ctxAgentsDo(t *testing.T, h string) func(name string, args []string) (strin
 		case "qwen extensions update context-mode":
 			write(t, filepath.Join(h, ".qwen", "extensions", "context-mode", "qwen-extension.json"), `{"name":"context-mode","version":"2.2.17"}`)
 		case "zcode plugins update context-mode@context-mode":
+			writeZCodeInstall(t, h, "2.2.17")
 		case "opencode plugin update context-mode":
 			write(t, filepath.Join(h, ".cache", "opencode", "npm", "context-mode@latest", "1700000005000", "node_modules", "context-mode", "package.json"), `{"name":"context-mode","version":"2.2.17"}`)
 		case "gemini extensions uninstall context-mode":
@@ -114,8 +115,10 @@ func ctxAgentsDo(t *testing.T, h string) func(name string, args []string) (strin
 		case "zcode plugins marketplace add mksglu/context-mode":
 		case "zcode plugins install context-mode@context-mode":
 			zcodeOn = true
+			writeZCodeInstall(t, h, "2.2.12")
 		case "zcode plugins uninstall context-mode@context-mode":
 			zcodeOn = false
+			os.RemoveAll(filepath.Join(h, ".zcode", "cli", "plugins"))
 		case "opencode plugin add context-mode":
 			write(t, filepath.Join(h, ".config", "opencode", "opencode.json"), `{"plugins":["other-plugin","context-mode"]}`)
 			write(t, filepath.Join(h, ".cache", "opencode", "npm", "context-mode@latest", "1700000000000", "node_modules", "context-mode", "package.json"), `{"name":"context-mode","version":"2.2.12"}`)
@@ -126,6 +129,16 @@ func ctxAgentsDo(t *testing.T, h string) func(name string, args []string) (strin
 		}
 		return "", nil
 	}
+}
+
+// writeZCodeInstall is the install ZCode writes down in its
+// cli/plugins/installed_plugins.json when context-mode is installed or
+// updated, as the real file on the machine has it.
+func writeZCodeInstall(t *testing.T, h, version string) {
+	t.Helper()
+	at := filepath.ToSlash(filepath.Join(h, ".zcode", "cli", "plugins", "cache", "context-mode", "context-mode", version))
+	write(t, filepath.Join(h, ".zcode", "cli", "plugins", "installed_plugins.json"),
+		`{"version":1,"plugins":[{"id":"context-mode@context-mode","name":"context-mode","marketplace":"context-mode","version":"`+version+`","installPath":"`+at+`","scope":"user"}]}`)
 }
 
 func ctxAgentOf(v *CtxModeView, id string) (CtxModeAgent, bool) {
