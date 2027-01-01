@@ -65,12 +65,34 @@ func TestCallerKeyManagementAndUsageRoutes(t *testing.T) {
 		if g.CallerKeyID == laptop && g.Name != "Main" {
 			t.Fatal(g)
 		}
+		if g.Icon != "generic" {
+			t.Fatal("an iconless key shows the generic one", g)
+		}
+	}
+	// a key's own icon, set on the Gateway page, is the one Usage shows of
+	// it: its rows, the split by key and the ledger's key filter
+	request("POST", "/api/caller-keys/icon-key", `{"key":"`+laptop+`","icon":"openai"}`, &s)
+	summary = usageJSON{}
+	request("GET", "/api/usage?period=all", "", &summary)
+	for _, g := range summary.CallerKeys {
+		if g.CallerKeyID == laptop && g.Icon != "openai" {
+			t.Fatal("usage shows the key's own icon", g)
+		}
 	}
 	var ledger ledgerJSON
 	query := "?period=all&callerKey=" + laptop
+	ledger = ledgerJSON{}
 	request("GET", "/api/usage/requests"+query, "", &ledger)
 	if ledger.Total != 2 || ledger.Input != 110 || ledger.Rows[0].CallerKeyLabel != "Main" || len(ledger.CallerKeys) != 2 {
 		t.Fatal(ledger)
+	}
+	if ck := ledger.CallerKeys; ck[0].CallerKeyID != laptop || ck[0].Icon != "openai" {
+		t.Fatal("the ledger's key filter shows the key's own icon", ck)
+	}
+	for _, s := range ledger.By["callerKey"] {
+		if s.ID == laptop && s.Icon != "openai" {
+			t.Fatal("the split by gateway key shows the key's own icon", ledger.By["callerKey"])
+		}
 	}
 	raw := request("GET", "/api/usage/requests.csv"+query, "", nil)
 	cells, err := csv.NewReader(strings.NewReader(raw)).ReadAll()
