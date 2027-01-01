@@ -263,6 +263,7 @@ var codexHosts = []struct{ name, agent string }{
 	{"orca_desktop", "orca"},
 	{"lobehub-desktop", "lobehub"},
 	{"kettu", "kettu"},
+	{"codeg", "codex"},
 }
 
 // codexTurnHeaders is whether h carries the headers Codex puts on every
