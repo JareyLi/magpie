@@ -315,8 +315,10 @@ func callerGroups(s usage.Summary) []Group {
 	keys := []Group{}
 	current, _ := access.List()
 	names := map[string]string{}
+	icons := map[string]string{}
 	for _, k := range current {
 		names[k.ID] = k.Name
+		icons[k.ID] = k.Icon
 	}
 	for _, g := range s.CallerKeys {
 		n := names[g.CallerKeyID]
@@ -326,7 +328,11 @@ func callerGroups(s usage.Summary) []Group {
 		if n == "" {
 			n = g.CallerKeyID
 		}
-		keys = append(keys, Group{Group: g, Name: n, Icon: "generic"})
+		ic := icons[g.CallerKeyID]
+		if ic == "" {
+			ic = "generic"
+		}
+		keys = append(keys, Group{Group: g, Name: n, Icon: ic})
 	}
 	return keys
 }
@@ -645,8 +651,10 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 	}
 	out.CallerKeys = inKeyOrder(callerGroups(usage.Summary{CallerKeys: l.CallerKeys}))
 	callerLabels := map[string]string{}
+	callerIcons := map[string]string{}
 	for _, g := range out.CallerKeys {
 		callerLabels[g.CallerKeyID] = g.Name
+		callerIcons[g.CallerKeyID] = g.Icon
 	}
 	for _, r := range page {
 		out.Rows = append(out.Rows, names.row(r, callerLabels, l.Names))
@@ -703,9 +711,9 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 						ls.Name += " › " + up
 					}
 				case "callerKey":
-					// the key's own name, as the key filter says it; the
-					// GUI translates the name of the calls with none
-					ls.Name, ls.Icon = callerLabels[s.ID], "generic"
+					// the key's own name and icon, as the key filter says
+					// it; the GUI translates the name of the calls with none
+					ls.Name, ls.Icon = callerLabels[s.ID], cmp.Or(callerIcons[s.ID], "generic")
 					if s.ID == usage.NoCallerKey {
 						ls.Name = "No gateway key"
 					} else if ls.Name == "" {
