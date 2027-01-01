@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/clientapp"
 	"github.com/yetone/magpie/internal/edit"
@@ -63,10 +64,13 @@ func init() {
 func namedClients() []agent.Look {
 	m := settings.ClientLooksNow()
 	found := clientapp.Found()
-	if len(m) == 0 && len(found) == 0 {
+	looks := make(map[string]settings.ClientLook, len(m)+len(found))
+	for _, k := range keyClients() {
+		looks[k.ID] = settings.ClientLook{Name: k.Name, Icon: k.Icon}
+	}
+	if len(m) == 0 && len(found) == 0 && len(looks) == 0 {
 		return nil
 	}
-	looks := make(map[string]settings.ClientLook, len(m)+len(found))
 	for id, f := range found {
 		looks[id] = settings.ClientLook{Name: f.Name, Icon: f.Icon}
 	}
@@ -91,6 +95,31 @@ func namedClients() []agent.Look {
 		out = append(out, agent.Look{ID: id, Name: l.Name, Shared: l.Name, Icon: l.Icon})
 	}
 	slices.SortFunc(out, func(a, b agent.Look) int { return strings.Compare(a.ID, b.ID) })
+	return out
+}
+
+// keyClients are the gateway keys whose calls are named by the key's own
+// name (gateway's unnamedClient), as agent looks: the icon the key was
+// given on the Gateway page is then drawn wherever a request's client is —
+// Usage's Agents list, the Requests page's rows and the Routing page's
+// nodes among them. Only a key with an icon is one: a key without keeps
+// the generic cube it had.
+func keyClients() []agent.Look {
+	keys, err := access.List()
+	if err != nil {
+		return nil
+	}
+	var out []agent.Look
+	for _, k := range keys {
+		if k.Icon == "" || k.Browser || k.LAN {
+			continue
+		}
+		id := usage.ClientWord(k.Name)
+		if id == "" || usage.IsAgent(id) || usage.IsAgent(strings.ToLower(id)) || usage.IsLibrary(id) {
+			continue
+		}
+		out = append(out, agent.Look{ID: id, Name: k.Name, Shared: k.Name, Icon: k.Icon})
+	}
 	return out
 }
 

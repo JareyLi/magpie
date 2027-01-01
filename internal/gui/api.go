@@ -4800,6 +4800,15 @@ func state() stateJSON {
 	for _, a := range agent.ClientsIn(all) {
 		s.Clients = append(s.Clients, clientJSON{ID: a.ID, Name: a.Name, Icon: a.Icon})
 	}
+	// the clients the user named (settings.ClientLooks) and the apps found
+	// holding a caller's connection, and the gateway keys given an icon:
+	// the pages look a request's client up here for its name and picture
+	// (namedClients)
+	for _, a := range namedClients() {
+		if !slices.ContainsFunc(s.Clients, func(c clientJSON) bool { return c.ID == a.ID }) {
+			s.Clients = append(s.Clients, clientJSON{ID: a.ID, Name: a.Name, Icon: a.Icon})
+		}
+	}
 	detected := agent.DetectedIn(all)
 	ranBy := agent.RanBy(detected)
 	now := make(map[string]map[string]string, len(detected))
