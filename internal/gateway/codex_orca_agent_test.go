@@ -100,6 +100,7 @@ func TestOrcaCodexHostIsNamed(t *testing.T) {
 		"orca_desktop/0.172.0 (Mac OS 26.2.0; arm64) ghostty (orca_desktop; 0.0.0)":        "orca",
 		"lobehub-desktop/0.172.0 (Mac OS 26.2.0; arm64) ghostty (lobehub-desktop; 2.1.40)": "lobehub",
 		"Kettu/0.172.0 (Mac OS 26.2.0; arm64) ghostty (Kettu; 0.1.10)":                     "kettu",
+		"codeg/0.61.0 (Mac OS 26.2.0; arm64) ghostty (codeg; 0.61.0)":                      "codex",
 	} {
 		h := http.Header{}
 		h.Set("User-Agent", ua)
