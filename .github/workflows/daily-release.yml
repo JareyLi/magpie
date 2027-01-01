@@ -1,0 +1,185 @@
+name: Daily patched release
+
+# Every hour: read yetone/magpie's official daily channel (daily.json on its
+# channels branch), rebase this fork's "piggi" branch onto that release's
+# tag, build magpie-cli-darwin-arm64, sign SHA256SUMS with the fork's own
+# ed25519 key (UPDATE_SIGNING_KEY), publish a GitHub Release, and point the
+# fork's channels branch daily.json at it — so the fork's update source is
+# this release. Rebases, never merges: "piggi" stays the tag plus our
+# commits on top.
+#
+# 每小时(:23)自检一次：官方 daily 版本若比 fork 当前(channels/daily.json)更新且未发布，
+# 就 rebase+build+发布；否则跳过。这样即使某次被 GitHub 延迟/漏跑，1 小时内自愈。
+#
+# This file lives on the "automation" branch (the fork's default branch),
+# like FreeHand's sync-upstream.yml; "main" stays a plain mirror of
+# yetone/magpie, fast-forwarded below.
+on:
+  schedule:
+    - cron: "23 * * * *" # 每小时 :23（避开整点；官方 daily 一出，1 小时内出包）
+  workflow_dispatch:
+
+concurrency:
+  group: daily-patched-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Fast-forward fork main from upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/merge-upstream" -f branch=main --jq .merge_type || true
+
+      - name: Read the official daily channel's pick
+        id: pick
+        run: |
+          set -euo pipefail
+          V=$(curl -fsSL --retry 3 --max-time 30 https://raw.githubusercontent.com/yetone/magpie/channels/daily.json | jq -r .version)
+          if ! [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "the official daily channel named no version: $V" >&2
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "official daily pick: $V"
+
+      - name: Skip unless the official daily is newer than the fork's
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          V="${{ steps.pick.outputs.version }}"
+          # 已发布过 v<V> → 无需重复
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"; echo "skip: v$V already released"; exit 0
+          fi
+          # fork 当前 channels/daily.json 的版本：官方不高于它就跳过
+          cur=$(curl -fsSL --max-time 20 "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/channels/daily.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
+          if [ -n "$cur" ] && [ "$cur" != "null" ]; then
+            newest=$(printf '%s\n%s\n' "$V" "$cur" | sort -V | tail -1)
+            if [ "$newest" = "$cur" ]; then
+              echo "skip=1" >> "$GITHUB_OUTPUT"; echo "skip: official $V <= fork $cur"; exit 0
+            fi
+          fi
+          echo "skip=0" >> "$GITHUB_OUTPUT"; echo "will build $V (fork at $cur)"
+
+      - name: Rebase the piggi branch onto the tag
+        if: steps.exists.outputs.skip == '0'
+        env:
+          V: ${{ steps.pick.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin "+refs/heads/piggi:refs/remotes/origin/piggi"
+          git fetch --no-tags https://github.com/yetone/magpie.git "+refs/tags/v${V}:refs/tags/v${V}"
+          base=$(git rev-parse origin/piggi)
+          git checkout -B piggi origin/piggi
+          git rebase "refs/tags/v${V}"
+          # GITHUB_TOKEN 不能推送 workflow 文件的改动（会被 GitHub 拒推，
+          # permissions 里也加不了 workflows 权限）。上游 tag 之间常改
+          # .github/workflows/*，rebase 后把这些文件恢复成远端旧 tip 的原样，
+          # 推送的 diff 就不含 workflow 文件了（piggi 分支只用这些文件构建，
+          # 不用上游的 workflow 定义）。
+          git diff --name-only "${base}" -- .github/workflows | while IFS= read -r f; do
+            if git cat-file -e "${base}:${f}" 2>/dev/null; then
+              git checkout "${base}" -- "$f"
+            else
+              git rm -q -f "$f" 2>/dev/null || true
+            fi
+          done
+          git add -A .github/workflows 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "piggi: keep the previous workflow files (GITHUB_TOKEN cannot push workflow changes)"
+          fi
+          git push --force-with-lease="refs/heads/piggi:${base}" origin HEAD:refs/heads/piggi
+
+      - uses: actions/setup-go@v5
+        if: steps.exists.outputs.skip == '0'
+        with:
+          go-version-file: go.mod
+
+      - name: Build magpie-cli-darwin-arm64 (CLI, cross-compiled on Linux)
+        if: steps.exists.outputs.skip == '0'
+        run: |
+          set -euo pipefail
+          # CLI 包 = CGO_ENABLED=0 + nogui，可交叉编译到 darwin/arm64，因此用 ubuntu runner 即可（无需 macOS runner）。
+          # 绕开 Makefile 的 darwin footprint OVERLAY（那套是 macOS 专用），直接 go build。
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 \
+            go build -tags "nogui grpcnotrace" -trimpath \
+            -ldflags="-s -w -X runtime.godebugDefault=profstackdepth=20 -X main.version=${{ steps.pick.outputs.version }}" \
+            -o magpie-cli-darwin-arm64 .
+          file magpie-cli-darwin-arm64 || true   # 交叉编译产物，不能在 Linux 上执行（故不 run version）
+
+      - name: SHA256SUMS and its signature
+        if: steps.exists.outputs.skip == '0'
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          sha256sum magpie-cli-darwin-arm64 > SHA256SUMS
+          go run ./build/signrelease "${{ steps.pick.outputs.version }}" SHA256SUMS > SHA256SUMS.sig
+          cat SHA256SUMS SHA256SUMS.sig
+
+      - name: Publish the GitHub release
+        if: steps.exists.outputs.skip == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          V="${{ steps.pick.outputs.version }}"
+          # 不推上游的 tag：它指向的提交带着上游改过的 workflow 文件，GITHUB_TOKEN
+          # 推不动（App 限制）。把发布 tag 打在本工作区的 HEAD 上（= 刚构建的
+          # rebased piggi tip：代码与上游 tag 相同，workflow 文件保留为旧版）。
+          if git ls-remote --exit-code --tags origin "refs/tags/v${V}" >/dev/null 2>&1; then
+            echo "tag v${V} already on origin; using it"
+          else
+            git tag -f "v${V}" HEAD
+            git push origin "refs/tags/v${V}"
+          fi
+          gh release create "v${V}" magpie-cli-darwin-arm64 SHA256SUMS SHA256SUMS.sig \
+            --title "magpie $V (fork daily)" \
+            --notes "Daily patched build of the official daily channel's $V, with this fork's patches on top."
+
+      - name: Point the fork's daily channel at this release
+        if: steps.exists.outputs.skip == '0'
+        env:
+          V: ${{ steps.pick.outputs.version }}
+        run: |
+          set -euo pipefail
+          git fetch origin "+refs/heads/channels:refs/remotes/origin/channels"
+          git checkout -B channels origin/channels
+          jq -cn --arg v "$V" '{version: $v, urgent: false}' > daily.json
+          git add daily.json
+          if ! git diff --cached --quiet; then
+            git commit -m "channels: daily -> $V"
+            git push origin HEAD:refs/heads/channels
+          fi
+
+      - name: Open or update an issue when the daily release fails
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="Daily patched release failed"
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          body="The daily patched release failed at $(date -u +%Y-%m-%dT%H:%M:%SZ). Likely a rebase conflict between \`piggi\` and the official daily tag. Check the run: ${run_url}"
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" --assignee "${GITHUB_REPOSITORY_OWNER}"
+          fi
