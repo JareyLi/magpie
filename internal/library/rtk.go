@@ -65,6 +65,10 @@ type rtkSpec struct {
 	// settle is what magpie gives the agent beside the hook, once the
 	// installer has added it, for rtk to work there (remove takes it out)
 	settle func(a *agent.Agent) error
+	// install writes the hook itself, for an agent rtk's own installer
+	// has no target for (ZCode). When set, rtk init isn't run: bin is the
+	// rtk its hook is to run.
+	install func(a *agent.Agent, bin string) error
 }
 
 func contains(path, s string) bool {
@@ -251,6 +255,24 @@ var rtkSpecs = map[string]rtkSpec{
 	},
 	"pi":  extensionSpec("pi"),
 	"omp": extensionSpec("omp"),
+	// ZCode (Zhipu's, ~/.zcode): rtk init has no --agent zcode, but ZCode's
+	// hooks take Claude Code's protocol (hook_event_name / tool_name /
+	// tool_input on stdin, hookSpecificOutput.updatedInput in answer), so
+	// `rtk hook claude` rewrites its Bash commands as it does Claude
+	// Code's. Its hooks live in the CLI config (~/.zcode/cli/config.json)
+	// under hooks.events.PreToolUse, a file rtk's installer can't write, so
+	// magpie writes the hook itself.
+	"zcode": {
+		has: func(a *agent.Agent) bool {
+			return contains(zcodeRTKFile(a), zcodeRTKMark)
+		},
+		files: func(a *agent.Agent) []string { return []string{zcodeRTKFile(a)} },
+		remove: func(a *agent.Agent) error {
+			return dropHook(zcodeRTKFile(a), "hooks.events.PreToolUse", zcodeRTKMark)
+		},
+		dir:     func(a *agent.Agent) string { return filepath.Join(a.Dir, "cli") },
+		install: zcodeRTKInstall,
+	},
 	// Factory's Droid: rtk 0.44 on (src/hooks/init/droid.rs in 1.1.0)
 	// adds a PreToolUse group matching Execute, running rtk hook droid, to
 	// the one file of Droid's whose PreToolUse hooks Droid runs: the root
@@ -341,6 +363,44 @@ var rtkNoHook = map[string]string{
 	// refuses -g: Kimi Code's PreToolUse hooks can allow or deny a command
 	// but not rewrite it (instructions_agents.rs in 1.1.0).
 	"kimi": "RTK has no hook for Kimi Code: Kimi Code's hooks can only allow or deny a command, not rewrite it, so rtk init --agent kimi only adds instructions to one project's AGENTS.md and refuses to install for every project",
+}
+
+// zcodeRTKMark is what rtk's ZCode hook command says after the rtk path:
+// Claude Code's own hook, which ZCode's hooks accept as they are, and the
+// tag magpie's writer puts on it (the # comment doesn't change the shell).
+const zcodeRTKMark = "hook claude # rtk token compression"
+
+// zcodeRTKFile is ZCode's hook config: the CLI's config.json, under ZCode's
+// folder (~/.zcode/cli/config.json).
+func zcodeRTKFile(a *agent.Agent) string {
+	return filepath.Join(a.Dir, "cli", "config.json")
+}
+
+// zcodeRTKInstall adds rtk's PreToolUse/Bash hook to ZCode's config, beside
+// any hooks already there (OpenViking's and the user's), and turns hooks on
+// when the file doesn't say yet.
+func zcodeRTKInstall(a *agent.Agent, bin string) error {
+	path := zcodeRTKFile(a)
+	cmd := bin + " " + zcodeRTKMark
+	if strings.ContainsAny(bin, " \t") {
+		cmd = `"` + bin + `" ` + zcodeRTKMark
+	}
+	hook, _ := json.Marshal(map[string]any{
+		"matcher": "Bash",
+		"hooks":   []map[string]any{{"type": "command", "command": cmd, "timeout": 10}},
+	})
+	var list []json.RawMessage
+	if raw, ok := edit.GetJSON(path, "hooks.events.PreToolUse"); ok {
+		if err := json.Unmarshal([]byte(raw), &list); err != nil {
+			return fmt.Errorf("%s: hooks.events.PreToolUse isn't a list", path)
+		}
+	}
+	list = append(list, hook)
+	kvs := []edit.KV{{Path: "hooks.events.PreToolUse", Value: list}}
+	if _, ok := edit.GetJSON(path, "hooks.enabled"); !ok {
+		kvs = append([]edit.KV{{Path: "hooks.enabled", Value: true}}, kvs...)
+	}
+	return edit.SetJSON(path, kvs...)
 }
 
 // droidHook is the command rtk's Droid hook runs.
@@ -1142,6 +1202,15 @@ func rtkInstall(bin string, a *agent.Agent) error {
 	}
 	if err := os.MkdirAll(sp.dir(a), 0o755); err != nil {
 		return err
+	}
+	if sp.install != nil {
+		if err := sp.install(a, bin); err != nil {
+			return err
+		}
+		if !sp.has(a) {
+			return fmt.Errorf("rtk's hook wasn't added to %s", a.Name)
+		}
+		return rtkSettle(a, sp)
 	}
 	if a.WSL != "" {
 		return rtkInstallWSL(bin, a, sp)
